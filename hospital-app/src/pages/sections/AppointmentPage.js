@@ -5,6 +5,7 @@ import {
   CustomerAPI,
   PrescriptionAPI,
 } from "../api";
+import { TreatmentPackageAPI } from "../../api";
 import {
   PageTitle, Card, Table, Modal, Field, StatusBadge,
   inputStyle, btnPrimary, btnWarning, btnDanger, btnSuccess, btnInfo, statsGrid,
@@ -15,8 +16,9 @@ const emptyForm = (hid) => ({
   appointmentId: "", hospitalId: hid,
   doctorId: "", customerId: "",
   patientName: "", custContact: "", doctorName: "", department: "",
-  appointmentDate: "", timeSlot: "", sessionNumber: "", visitType: "", reason: "",
-  status: "Pending", fees: "",
+  appointmentDate: "", timeSlot: "", sessionNumber: "", visitType: "",
+  treatmentPackageId: "", reason: "",
+  status: "Pending", paymentStatus: "Pending", combinedStatus: "Pending", fees: "",
 });
 
 const TIME_SLOTS = Array.from({ length: 25 }, (_, index) => {
@@ -29,6 +31,7 @@ const TIME_SLOTS = Array.from({ length: 25 }, (_, index) => {
 });
 const VISIT_TYPES = ["Treatment Completed", "Checkup", "General", "Follow-up", "Consultation", "Emergency", "Other"];
 const SESSION_OPTIONS = Array.from({ length: 10 }, (_, index) => `Session ${index + 1}`);
+const APPOINTMENT_STATUSES = ["Pending", "Confirmed", "Completed", "Cancelled", "Payment Pending", "Payment Paid"];
 
 const getSessionVisitLabel = (appointment) => {
   const session = appointment.sessionNumber ? `Session ${appointment.sessionNumber}` : "";
@@ -42,6 +45,8 @@ const STATUS_STYLES = {
   Confirmed: { background: "#dbeafe", color: "#1e40af", border: "1px solid #93c5fd" },
   Completed: { background: "#dcfce7", color: "#166534", border: "1px solid #86efac" },
   Cancelled: { background: "#fee2e2", color: "#991b1b", border: "1px solid #fca5a5" },
+  "Payment Pending": { background: "#fef9c3", color: "#854d0e", border: "1px solid #fde047" },
+  "Payment Paid":    { background: "#dcfce7", color: "#166534", border: "1px solid #86efac" },
 };
 
 const statusBadge = (status) => {
@@ -70,6 +75,10 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
   const [appts,               setAppts]   = useState([]);
   const [doctors,             setDoctors] = useState([]);
   const [patients,            setPatients]= useState([]);
+  const [treatmentPackages,   setTreatmentPackages] = useState([]);
+  const [showNewPackage,      setShowNewPackage] = useState(false);
+  const [newPackageForm,      setNewPackageForm] = useState({ treatmentName: "", packagePrice: "", details: "" });
+  const [savingPackage,      setSavingPackage] = useState(false);
   const [form,                setForm]    = useState(emptyForm(session.hospitalId));
   const [patientQuery,        setPatientQuery] = useState("");
   const [showPatientSuggestions, setShowPatientSuggestions] = useState(false);
@@ -92,6 +101,15 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
   const [statusFilter,        setStatusFilter] = useState("All");
   const [viewingFromHistory,  setViewingFromHistory] = useState(false);
   const [historyState,        setHistoryState] = useState(null);
+  const isPaidPackageAppointment = Boolean(
+    form.appointmentId && form.paymentStatus === "Paid" && form.treatmentPackageId
+  );
+  const canCreateTreatmentPackage = session.role === "DOCTOR" || session.role === "HOSPITAL_ADMIN";
+  const selectedTreatmentPackage = treatmentPackages.find((item) =>
+    String(item.id) === String(form.treatmentPackageId) &&
+    String(item.customerId) === String(form.customerId) &&
+    item.status === "ACTIVE"
+  );
 
   const getHospitalContactValue = () => {
     const contact = session?.hospitalInfo?.contactNo || session?.hospitalContact || session?.contactNo || "";
@@ -128,15 +146,51 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
     }
   };
 
+  const completeVisit = async (appointment) => {
+    try {
+      await AppointmentAPI.update(appointment.appointmentId, {
+        ...appointment,
+        status: "Completed",
+        recordedBy: session.userName || session.ownerName || session.userId || "Doctor",
+      });
+      load();
+      if (appointment.treatmentPackageId) {
+        TreatmentPackageAPI.byHospital(session.hospitalId).then((response) => {
+          setTreatmentPackages(response.data);
+        }).catch((error) => {
+          alert(`Appointment completed, but package balances could not be refreshed: ${error.message}`);
+        });
+      }
+    } catch (error) {
+      alert(`Could not complete visit: ${error.response?.data?.message || error.message}`);
+    }
+  };
+
   useEffect(() => {
     load();
     UserAPI.doctors(session.hospitalId).then((r) => setDoctors(r.data)).catch(() => {});
     CustomerAPI.byHospital(session.hospitalId).then((r) => setPatients(r.data)).catch(() => {});
+    TreatmentPackageAPI.byHospital(session.hospitalId).then((r) => setTreatmentPackages(r.data)).catch((e) => {
+      alert(`Could not load treatment packages: ${e.message}`);
+    });
   // eslint-disable-next-line
   }, [session]);
 
   const handle = (e) => {
     const { name, value } = e.target;
+    if (name === "combinedStatus") {
+      setForm((f) => {
+        if (value === "Payment Pending" || value === "Payment Paid") {
+          return {
+            ...f,
+            combinedStatus: value,
+            paymentStatus: value === "Payment Paid" ? "Paid" : "Pending",
+          };
+        }
+        return { ...f, combinedStatus: value, status: value };
+      });
+      return;
+    }
     if (name === "sessionOrVisit") {
       setForm((f) => ({
         ...f,
@@ -162,11 +216,17 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
   const handlePatientSearch = (value) => {
     setPatientQuery(value);
     setShowPatientSuggestions(true);
-    setForm((f) => ({ ...f, customerId: "", patientName: value, custContact: "" }));
+    setForm((f) => ({ ...f, customerId: "", patientName: value, custContact: "", treatmentPackageId: "" }));
   };
 
   const selectPatient = (cust) => {
-    setForm((f) => ({ ...f, customerId: cust.custId, patientName: cust.custName, custContact: cust.custContact || "" }));
+    setForm((f) => ({
+      ...f,
+      customerId: cust.custId,
+      patientName: cust.custName,
+      custContact: cust.custContact || "",
+      treatmentPackageId: "",
+    }));
     setPatientQuery(`${cust.custName} (${cust.custContact})`);
     setShowPatientSuggestions(false);
   };
@@ -243,6 +303,7 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
       ...a,
       sessionNumber: a.sessionNumber == null ? "" : String(a.sessionNumber),
       visitType: a.visitType || "",
+      combinedStatus: a.paymentStatus === "Paid" ? "Payment Paid" : (a.status || "Pending"),
       custContact: resolveCustomerContact(a) || a.custContact || "",
     });
     setPatientQuery(a.patientName || "");
@@ -323,13 +384,27 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
     }
     try {
       const isNewAppointment = !form.appointmentId;
+      const appointmentPayload = {
+        ...form,
+        treatmentPackageId: form.treatmentPackageId ? Number(form.treatmentPackageId) : null,
+        paymentStatus: form.paymentStatus || "Pending",
+      };
+      delete appointmentPayload.combinedStatus;
       let savedAppointment = null;
       if (!isNewAppointment) {
-        await AppointmentAPI.update(form.appointmentId, form);
-        savedAppointment = { ...form };
+        await AppointmentAPI.update(form.appointmentId, appointmentPayload);
+        savedAppointment = { ...appointmentPayload };
       } else {
-        const response = await AppointmentAPI.create(form, session.hospitalId, form.customerId, form.doctorId);
-        savedAppointment = response?.data || { ...form };
+        const response = await AppointmentAPI.create(appointmentPayload, session.hospitalId, form.customerId, form.doctorId);
+        savedAppointment = response?.data || { ...appointmentPayload };
+      }
+      if (appointmentPayload.treatmentPackageId && appointmentPayload.paymentStatus === "Paid") {
+        try {
+          const packageResponse = await TreatmentPackageAPI.byHospital(session.hospitalId);
+          setTreatmentPackages(packageResponse.data);
+        } catch (error) {
+          alert(`Appointment saved, but treatment package balances could not be refreshed: ${error.message}`);
+        }
       }
 
       if (savedAppointment && isNewAppointment) {
@@ -360,7 +435,42 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
 
       setModal(false);
       load();
-    } catch (e) { alert("Error: " + e.message); }
+    } catch (e) { alert("Error: " + (e.response?.data?.message || e.message)); }
+  };
+
+  const createPackageForPatient = async () => {
+    if (!form.customerId) {
+      alert("Select a patient before creating a treatment package.");
+      return;
+    }
+    if (!newPackageForm.treatmentName.trim() || !(Number(newPackageForm.packagePrice) > 0)) {
+      alert("Enter a treatment name and package price greater than zero.");
+      return;
+    }
+    setSavingPackage(true);
+    try {
+      const response = await TreatmentPackageAPI.create({
+        hospitalId: Number(session.hospitalId),
+        customerId: Number(form.customerId),
+        doctorId: Number(form.doctorId) || null,
+        doctorName: form.doctorName || "",
+        treatmentName: newPackageForm.treatmentName.trim(),
+        packagePrice: Number(newPackageForm.packagePrice),
+        details: newPackageForm.details,
+      });
+      const createdPackage = response.data;
+      setTreatmentPackages((current) => [
+        createdPackage,
+        ...current.filter((item) => String(item.id) !== String(createdPackage.id)),
+      ]);
+      setForm((current) => ({ ...current, treatmentPackageId: String(createdPackage.id) }));
+      setNewPackageForm({ treatmentName: "", packagePrice: "", details: "" });
+      setShowNewPackage(false);
+    } catch (error) {
+      alert(`Could not create treatment package: ${error.response?.data?.message || error.message}`);
+    } finally {
+      setSavingPackage(false);
+    }
   };
 
   const quickStatus = async (a, status) => {
@@ -683,7 +793,7 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr style={{ background: "#f8fafc" }}>
-                {["ID", "Patient", "Session / Visit Type", "Contact", "Doctor", "Dept", "Date", "Time", "Fees", "Status", "Action"].map(c => (
+                {["ID", "Patient", "Session / Visit Type", "Treatment Package", "Contact", "Doctor", "Dept", "Date", "Time", "Fees", "Appointment / Payment", "Action"].map(c => (
                   <th key={c} style={{ padding: "12px 14px", textAlign: "left", fontSize: 12, color: "#475569", fontWeight: 700, borderBottom: "2px solid #e2e8f0" }}>{c}</th>
                 ))}
               </tr>
@@ -691,7 +801,7 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={11} style={{ textAlign: "center", padding: "40px", color: "#94a3b8" }}>
+                  <td colSpan={12} style={{ textAlign: "center", padding: "40px", color: "#94a3b8" }}>
                     No appointments found
                   </td>
                 </tr>
@@ -703,6 +813,23 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
                   <td style={{ padding: "11px 14px", color: "#94a3b8", fontSize: 13 }}>{a.appointmentId}</td>
                   <td style={{ padding: "11px 14px", fontWeight: 600 }}>{a.patientName || "—"}</td>
                   <td style={{ padding: "11px 14px", fontSize: 13 }}>{getSessionVisitLabel(a)}</td>
+                  <td style={{ padding: "11px 14px", fontSize: 13 }}>
+                    {a.treatmentPackageId ? (
+                      <strong>
+                        {treatmentPackages.find((item) => String(item.id) === String(a.treatmentPackageId))?.treatmentName || "Treatment package"}
+                      </strong>
+                    ) : "—"}
+                    {a.treatmentPackageId && a.fees && a.paymentStatus !== "Paid" ? (
+                      <div style={{ color: "#64748b", fontSize: 11 }}>
+                        Pending amount: ₹{Number(a.fees).toLocaleString("en-IN")}
+                      </div>
+                    ) : null}
+                    {a.treatmentPackageId && a.fees && a.paymentStatus === "Paid" ? (
+                      <div style={{ color: "#166534", fontSize: 11 }}>
+                        ₹{Number(a.fees).toLocaleString("en-IN")} deducted from package
+                      </div>
+                    ) : null}
+                  </td>
                   <td style={{ padding: "11px 14px", fontSize: 13, color: "#64748b" }}>
                     {resolveCustomerContact(a) ? (
                       <button
@@ -728,7 +855,12 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
                   <td style={{ padding: "11px 14px", fontSize: 13 }}>{a.appointmentDate || "—"}</td>
                   <td style={{ padding: "11px 14px", fontSize: 13 }}>{a.timeSlot || "—"}</td>
                   <td style={{ padding: "11px 14px", fontSize: 13 }}>{a.fees ? `₹${a.fees}` : "—"}</td>
-                  <td style={{ padding: "11px 14px" }}>{statusBadge(a.status)}</td>
+                  <td style={{ padding: "11px 14px" }}>
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 5 }}>
+                      {statusBadge(a.status || "Pending")}
+                      {statusBadge(`Payment ${a.paymentStatus || "Pending"}`)}
+                    </div>
+                  </td>
                   <td style={{ padding: "11px 14px" }}>
                     <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
                       {/* {session.role === "DOCTOR" && a.status === "Confirmed" && (
@@ -737,12 +869,11 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
                       {canWrite && a.status === "Pending" && (
                         <button style={btnInfo} onClick={() => quickStatus(a, "Confirmed")}>Confirm</button>
                       )}
-                      
-                      { canWrite && a.status !== "Completed" &&(
-                       
-                          <button style={btnWarning} onClick={() => openEdit(a)}>Edit</button>
-                        
+                      {session.role === "DOCTOR" && a.status === "Confirmed" && (
+                        <button style={btnSuccess} onClick={() => completeVisit(a)}>Complete Visit</button>
                       )}
+
+                      {canWrite && <button style={btnWarning} onClick={() => openEdit(a)}>Edit</button>}
                       {canWrite && a.status !== "Completed" && (
                         <button style={btnDanger} onClick={() => del(a.appointmentId)}>Del</button>
                       )}
@@ -994,7 +1125,7 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
       <Modal open={modal} onClose={() => setModal(false)}
              title={form.appointmentId ? "Edit Appointment" : "New Appointment"}
              width="720px">
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
           <Field label="Patient" required>
             <div style={{ position: "relative" }}>
               <input
@@ -1003,9 +1134,15 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
                 onFocus={() => { if (!form.customerId || !patientQuery.trim()) setShowPatientSuggestions(true); }}
                 onBlur={() => setTimeout(() => setShowPatientSuggestions(false), 120)}
                 placeholder="Type patient name or contact..."
+                disabled={isPaidPackageAppointment}
                 style={inputStyle}
                 autoComplete="off"
               />
+              {isPaidPackageAppointment && (
+                <div style={{ marginTop: 6, fontSize: 12, color: "#64748b" }}>
+                  Patient is locked because this package appointment is already paid.
+                </div>
+              )}
               {showPatientSuggestions && (
                 <div style={{
                   position: "absolute", top: "100%", left: 0, right: 0,
@@ -1049,7 +1186,12 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
           </Field>
 
           <Field label="Consultation Fees">
-            <input type="number" name="fees" value={form.fees} onChange={handle} style={inputStyle} />
+            <input type="number" name="fees" value={form.fees} onChange={handle} disabled={isPaidPackageAppointment} style={inputStyle} />
+            {isPaidPackageAppointment && (
+              <div style={{ marginTop: 6, fontSize: 12, color: "#64748b" }}>
+                Fee is locked after a package visit has been paid.
+              </div>
+            )}
           </Field>
 
           <Field label="Appointment Date" required>
@@ -1100,13 +1242,61 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
             )}
           </Field>
 
-          <Field label="Status">
-            <select name="status" value={form.status} onChange={handle} style={inputStyle}>
-              <option>Pending</option>
-              <option>Confirmed</option>
-              <option>Completed</option>
-              <option>Cancelled</option>
+          <Field label="Appointment / Payment Status">
+            <select
+              name="combinedStatus"
+              value={form.combinedStatus || form.status || "Pending"}
+              onChange={handle}
+              style={inputStyle}
+            >
+              {APPOINTMENT_STATUSES
+                .filter((status) => !isPaidPackageAppointment || status !== "Payment Pending")
+                .map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
+          </Field>
+        </div>
+
+        <div>
+          <Field label="Long-term Treatment Package">
+            <select
+              name="treatmentPackageId"
+              value={form.treatmentPackageId || ""}
+              onChange={handle}
+              disabled={!form.customerId || isPaidPackageAppointment}
+              style={inputStyle}
+            >
+              <option value="">-- No package --</option>
+              {treatmentPackages
+                .filter((item) => String(item.customerId) === String(form.customerId) && item.status === "ACTIVE")
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.treatmentName} — available balance ₹{Number(item.availableBalance || 0).toLocaleString("en-IN")}
+                  </option>
+                ))}
+            </select>
+            {selectedTreatmentPackage && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginTop: 8 }}>
+                <div style={{ padding: "10px 12px", borderRadius: 8, background: "#f8fafc", color: "#475569", fontSize: 13 }}>
+                  Package amount: <strong>₹{Number(selectedTreatmentPackage.packagePrice || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: 8, background: "#f8fafc", color: "#475569", fontSize: 13 }}>
+                  Pending amount: <strong>₹{Number(selectedTreatmentPackage.pendingAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                </div>
+              </div>
+            )}
+            {canCreateTreatmentPackage && !isPaidPackageAppointment && (
+              <button
+                type="button"
+                disabled={!form.customerId}
+                onClick={() => setShowNewPackage(true)}
+                style={{ ...btnInfo, marginTop: 10 }}
+              >
+                + Add new package for patient
+              </button>
+            )}
+            {!form.customerId && (
+              <div style={{ marginTop: 6, fontSize: 12, color: "#64748b" }}>Select a patient to link a treatment package.</div>
+            )}
           </Field>
         </div>
 
@@ -1116,11 +1306,57 @@ export default function AppointmentPage({ session, onOpenPatients, onOpenPrescri
             placeholder="Reason for visit..." />
         </Field>
 
-        <div style={{ display: "flex", gap: "12px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
           <button style={btnPrimary} onClick={save}>
             {form.appointmentId ? "Update" : "Book Appointment"}
           </button>
           <button style={{ ...btnPrimary, background: "#64748b" }} onClick={() => setModal(false)}>
+            Cancel
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={showNewPackage}
+        onClose={() => setShowNewPackage(false)}
+        title={"New Treatment Package" + (form.patientName ? " — " + form.patientName : "")}
+        width="560px"
+      >
+        <Field label="Treatment name" required>
+          <input
+            value={newPackageForm.treatmentName}
+            onChange={(event) => setNewPackageForm({ ...newPackageForm, treatmentName: event.target.value })}
+            placeholder="e.g. Root Canal"
+            style={inputStyle}
+          />
+        </Field>
+        <Field label="Package amount (₹)" required>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={newPackageForm.packagePrice}
+            onChange={(event) => setNewPackageForm({ ...newPackageForm, packagePrice: event.target.value })}
+            style={inputStyle}
+          />
+        </Field>
+        <Field label="Treatment details / included work">
+          <textarea
+            rows={3}
+            value={newPackageForm.details}
+            onChange={(event) => setNewPackageForm({ ...newPackageForm, details: event.target.value })}
+            style={{ ...inputStyle, resize: "vertical" }}
+          />
+        </Field>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <button style={btnPrimary} disabled={savingPackage} onClick={createPackageForPatient}>
+            {savingPackage ? "Saving..." : "Create and Select Package"}
+          </button>
+          <button
+            style={{ ...btnPrimary, background: "#64748b" }}
+            disabled={savingPackage}
+            onClick={() => setShowNewPackage(false)}
+          >
             Cancel
           </button>
         </div>

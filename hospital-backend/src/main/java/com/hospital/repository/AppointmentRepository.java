@@ -9,4 +9,5 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     List<Appointment> findByDoctorId(Long doctorId);
     List<Appointment> findByCustomerId(Long customerId);
     List<Appointment> findByHospitalIdAndAppointmentDate(Long hospitalId, String date);
+    boolean existsByTreatmentPackageId(Long treatmentPackageId);
 }

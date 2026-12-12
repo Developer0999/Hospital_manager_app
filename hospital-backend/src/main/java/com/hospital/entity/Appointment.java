@@ -103,6 +103,30 @@ public class Appointment {
 		this.timeSlot = timeSlot;
 	}
 
+	public Long getTreatmentPackageId() {
+		return treatmentPackageId;
+	}
+
+	public void setTreatmentPackageId(Long treatmentPackageId) {
+		this.treatmentPackageId = treatmentPackageId;
+	}
+
+	public String getRecordedBy() {
+		return recordedBy;
+	}
+
+	public void setRecordedBy(String recordedBy) {
+		this.recordedBy = recordedBy;
+	}
+
+	public String getPaymentStatus() {
+		return paymentStatus;
+	}
+
+	public void setPaymentStatus(String paymentStatus) {
+		this.paymentStatus = paymentStatus;
+	}
+
 	public String getSessionNumber() {
 		return sessionNumber;
 	}
@@ -125,6 +149,14 @@ public class Appointment {
 
 	public void setReason(String reason) {
 		this.reason = reason;
+	}
+
+	public String getBillingSummary() {
+		return billingSummary;
+	}
+
+	public void setBillingSummary(String billingSummary) {
+		this.billingSummary = billingSummary;
 	}
 
 	public String getStatus() {
@@ -159,9 +191,19 @@ public class Appointment {
     private String timeSlot;
     private String sessionNumber;
     private String visitType;
+    private Long treatmentPackageId;
+
+    @Column(length = 20)
+    private String paymentStatus = "Pending";
+
+    @Transient
+    private String recordedBy;
 
     @Column(length = 1000)
     private String reason;
+
+    @Column(length = 1000)
+    private String billingSummary;
 
     // Pending / Confirmed / Completed / Cancelled
     private String status = "Pending";

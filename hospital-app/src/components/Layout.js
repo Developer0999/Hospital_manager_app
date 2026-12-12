@@ -18,6 +18,7 @@ export const ROLE_CONFIG = {
       // { key: "prescription", icon: "🧾", label: "Prescriptions" },
        { key: "prescriptionContain", icon: "🧾", label: "prescriptionContain" },
       { key: "billing",      icon: "💳", label: "Billing"       },
+      { key: "treatments",   icon: "🦷", label: "Treatment Packages" },
       { key: "reports",      icon: "📈", label: "Reports"       },
       { key: "settings",     icon: "⚙️", label: "Settings"      },
     ],
@@ -29,6 +30,7 @@ export const ROLE_CONFIG = {
     menu: [
       { key: "dashboard",    icon: "📊", label: "My Dashboard"    },
       { key: "appointments", icon: "📅", label: "My Appointments" },
+      { key: "treatments",   icon: "🦷", label: "Treatment Packages" },
       { key: "patients",     icon: "🧑‍⚕️", label: "My Patients"    },
       { key: "schedule",     icon: "🗓️", label: "My Schedule"     },
       { key: "medicine",     icon: "💊", label: "Medicine"        },
@@ -43,6 +45,7 @@ export const ROLE_CONFIG = {
     menu: [
       { key: "dashboard",    icon: "📊", label: "Dashboard"        },
       { key: "appointments", icon: "📅", label: "Book Appointment" },
+      { key: "treatments",   icon: "🦷", label: "Treatment Packages" },
       { key: "patients",     icon: "🧑‍⚕️", label: "Register Patient" },
       { key: "search",       icon: "🔍", label: "Patient Search"   },
     ],

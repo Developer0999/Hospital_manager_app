@@ -43,3 +43,21 @@ export const getAppointmentsByCustomer = (cid)       => API.get(`/appointments/c
 export const saveAppointment           = (data)       => API.post("/appointments", data);
 export const updateAppointment         = (id, data)   => API.put(`/appointments/${id}`, data);
 export const deleteAppointment         = (id)         => API.delete(`/appointments/${id}`);
+
+/* ── TREATMENT PACKAGES ──────────────────────────── */
+export const TreatmentPackageAPI = {
+  byHospital: (hospitalId) => API.get(`/treatment-packages/hospital/${hospitalId}`),
+  activeByPatient: (hospitalId, customerId) =>
+    API.get(`/treatment-packages/hospital/${hospitalId}/patient/${customerId}/active`),
+  create: (data) => API.post("/treatment-packages", data),
+  update: (id, data) => API.put(`/treatment-packages/${id}`, data),
+  delete: (id) => API.delete(`/treatment-packages/${id}`),
+  recordPayment: (id, data) => API.post(`/treatment-packages/${id}/payments`, data),
+  complete: (id) => API.patch(`/treatment-packages/${id}/complete`),
+};
+
+export const ManualBillingAPI = {
+  byHospital: (hospitalId) => API.get(`/billing/manual/hospital/${hospitalId}`),
+  create: (hospitalId, data) => API.post(`/billing/manual/hospital/${hospitalId}`, data),
+  update: (hospitalId, billId, data) => API.put(`/billing/manual/hospital/${hospitalId}/${billId}`, data),
+};

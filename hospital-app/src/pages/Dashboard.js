@@ -15,6 +15,7 @@ import SettingsPage   from "./sections/SettingsPage";
 import MedicinePage   from "./sections/MedicinePage";
 import PrescriptionPage from "./sections/PrescriptionPage";
 import PrescriptionPageContain from "./sections/PrescriptionPageContain";
+import TreatmentPackagesPage from "./sections/TreatmentPackagesPage";
 export default function Dashboard() {
   const navigate = useNavigate();
   const [session, setSession] = useState(null);
@@ -66,6 +67,7 @@ export default function Dashboard() {
       case "users":        return <UsersPage        session={session} />;
       case "doctors":      return <DoctorsPage      session={session} />;
       case "billing":      return <BillingPage      session={session} />;
+      case "treatments":   return <TreatmentPackagesPage session={session} />;
       case "reports":      return <ReportsPage      session={session} />;
       case "schedule":     return <SchedulePage     session={session} />;
       case "search":       return <PatientSearch    session={session} />;

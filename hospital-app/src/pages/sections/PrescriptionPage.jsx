@@ -794,7 +794,7 @@ export default function PrescriptionPage({ session, initialPatient, onClearIniti
     if (!appointmentId) return;
     setUpdatingAppointment(true);
     try {
-      if (Object.keys(changes).length === 1 && changes.status) {
+      if (Object.keys(changes).length === 1 && changes.status && !appointment?.treatmentPackageId) {
         await AppointmentAPI.updateStatus(appointmentId, changes.status);
       } else {
         const payload = appointment ? { ...appointment, ...changes } : { ...(currentAppointment || {}), ...changes };
@@ -807,7 +807,7 @@ export default function PrescriptionPage({ session, initialPatient, onClearIniti
       }
     } catch (e) {
       console.error("Failed to update appointment:", e);
-      alert("Failed to update appointment details.");
+      alert(e.response?.data?.message || "Failed to update appointment details.");
     } finally {
       setUpdatingAppointment(false);
     }
@@ -816,8 +816,30 @@ export default function PrescriptionPage({ session, initialPatient, onClearIniti
   const promptUpdateAppointment = async (appt = null) => {
     const appointmentId = appt?.appointmentId || currentAppointmentId;
     if (!appointmentId) return;
-    alert(`Auto-marking appointment as Completed on save.`);
-    await updateCurrentAppointment({ status: "Completed" }, appt);
+    let appointment = appt || currentAppointment ||
+      history.find((item) => String(item.appointmentId) === String(appointmentId));
+    if (!appointment && patId) {
+      try {
+        const response = await AppointmentAPI.getAppointmentsByCustomer(patId);
+        const appointments = response.data || [];
+        setHistory(appointments);
+        appointment = appointments.find((item) => String(item.appointmentId) === String(appointmentId));
+      } catch (error) {
+        alert(`Could not load appointment details: ${error.message}`);
+        return;
+      }
+    }
+    if (!appointment) {
+      alert("Could not find this appointment. Refresh the patient history and try again.");
+      return;
+    }
+    if (appointment.status === "Completed") return;
+
+    const changes = { status: "Completed" };
+    if (appointment.treatmentPackageId) {
+      changes.recordedBy = user.userName || user.ownerName || user.userId || "Doctor";
+    }
+    await updateCurrentAppointment(changes, appointment);
   };
 
   const addMed    = (med = null) => setMedicines(m => [
@@ -1128,7 +1150,7 @@ export default function PrescriptionPage({ session, initialPatient, onClearIniti
                 ) : prescList.map((p, i) => {
                   let mc = 0; try { mc = JSON.parse(p.medicinesJson || "[]").length; } catch {}
                   return (
-                    <tr key={p.prescriptionId} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                    <tr key={`${p.prescriptionId || "prescription"}-${i}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
                       <td style={{ padding: viewportWidth <= 640 ? "8px 6px" : "11px 14px", color: "#94a3b8", fontSize: viewportWidth <= 640 ? 11 : 13 }}>{i + 1}</td>
                       <td style={{ padding: viewportWidth <= 640 ? "8px 6px" : "11px 14px", fontSize: viewportWidth <= 640 ? 11 : 13, whiteSpace: "nowrap" }}>{p.prescriptionDate || "—"}</td>
                       <td style={{ padding: viewportWidth <= 640 ? "8px 6px" : "11px 14px", fontWeight: 600, maxWidth: viewportWidth <= 640 ? 80 : 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.patientName || "—"}</td>
@@ -1452,7 +1474,7 @@ export default function PrescriptionPage({ session, initialPatient, onClearIniti
                     } catch {}
                     const reports = parseReportFiles(prescription);
                     return (
-                      <tr key={appointmentId || prescription?.prescriptionId || idx} style={{ borderBottom: "1px solid #f1f5f9", background: isCurrent ? "#eef2ff" : "transparent" }}
+                      <tr key={`${appointmentId || "appointment"}-${prescription?.prescriptionId || "no-prescription"}-${idx}`} style={{ borderBottom: "1px solid #f1f5f9", background: isCurrent ? "#eef2ff" : "transparent" }}
                         onMouseEnter={e => { if (!isCurrent) e.currentTarget.style.background = "#fafafa"; }}
                         onMouseLeave={e => { if (!isCurrent) e.currentTarget.style.background = "transparent"; }}>
                         <td style={{ padding: viewportWidth <= 640 ? "8px 6px" : "10px 14px", whiteSpace: "nowrap", fontWeight: isCurrent ? 700 : 400 }}>
